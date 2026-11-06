@@ -1,0 +1,22 @@
+# connector reposu: prepare.py sabit commit'ten klonlar (mapper'lar ~1 GB, GitHub'a girmez)
+vllm-cross-model-kv/
+
+# compose bind mount + calisma loglari, calisma sirasinda olusur
+runtime/
+*.log
+
+# son kosunun ham ciktilari; kalici sonuclar results/<etiket>/ altinda
+/results/*.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# editor / OS
+.vscode/
+.idea/
+.claude/
+.DS_Store
+Thumbs.db

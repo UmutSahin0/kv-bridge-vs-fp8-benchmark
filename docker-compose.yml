@@ -1,0 +1,187 @@
+# Tek GPU Docker Desktop: vllm/vllm-openai:v0.26.0
+# Ayarlar .env dosyasinda (model, mapper, util, max len).
+#
+# Ayni anda SADECE BIR profil acik olsun (tek GPU, ayni port):
+#   docker compose --profile baseline up -d     -> python test_baseline.py
+#   docker compose --profile quantize up -d     -> python test_kv_quantize.py
+#   docker compose --profile bridge up -d       -> python test_bridge_cold.py / test_bridge_warm.py
+# Kapat:
+#   docker compose --profile baseline --profile quantize --profile bridge down
+#
+# Modeller /models/<ad> altinda yerel klasor olmali (connector config.json'u diskten okur).
+# Ilk kurulum: python prepare.py   (hepsini kosmak: python run_all.py <etiket>)
+#
+# Adil karsilastirma icin dort sunucuda da ayni flag'ler:
+#   block 16, prefix cache kapali, chunked prefill kapali, max-num-seqs 1, eager.
+
+# Sabit proje adi: volume adlari klasor adindan bagimsiz olsun (prepare.py / fit_mapper.py bunlari kullanir).
+name: cache_bridge_denemek
+
+x-vllm-common: &vllm-common
+  image: vllm/vllm-openai:v0.26.0
+  runtime: nvidia
+  ipc: host
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: 1
+            capabilities: [gpu]
+
+x-vllm-env: &vllm-env
+  NVIDIA_VISIBLE_DEVICES: "0"
+  HF_HOME: /root/.cache/huggingface
+  VLLM_USE_FLASHINFER_SAMPLER: "0"
+  VLLM_WSL2_ENABLE_PIN_MEMORY: "1"
+  VLLM_USE_V2_MODEL_RUNNER: "0"
+
+services:
+  baseline:
+    <<: *vllm-common
+    profiles: ["baseline"]
+    container_name: vllm-baseline
+    ports:
+      - "18120:8000"
+    environment:
+      <<: *vllm-env
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+      - models:/models
+    command:
+      - /models/${TARGET_MODEL:-Qwen3-0.6B}
+      - --served-model-name
+      - qwen3-target
+      - --dtype
+      - bfloat16
+      - --max-model-len
+      - "${MAX_MODEL_LEN:-4096}"
+      - --max-num-batched-tokens
+      - "${MAX_MODEL_LEN:-4096}"
+      - --max-num-seqs
+      - "1"
+      - --block-size
+      - "16"
+      - --gpu-memory-utilization
+      - "${BASE_UTIL:-0.55}"
+      - --enforce-eager
+      - --no-enable-prefix-caching
+      - --no-enable-chunked-prefill
+
+  quantize:
+    <<: *vllm-common
+    profiles: ["quantize"]
+    container_name: vllm-quantize
+    ports:
+      - "18140:8000"
+    environment:
+      <<: *vllm-env
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+      - models:/models
+    command:
+      - /models/${TARGET_MODEL:-Qwen3-0.6B}
+      - --served-model-name
+      - qwen3-target
+      - --dtype
+      - bfloat16
+      - --kv-cache-dtype
+      - ${KV_CACHE_DTYPE:-fp8}
+      - --max-model-len
+      - "${MAX_MODEL_LEN:-4096}"
+      - --max-num-batched-tokens
+      - "${MAX_MODEL_LEN:-4096}"
+      - --max-num-seqs
+      - "1"
+      - --block-size
+      - "16"
+      - --gpu-memory-utilization
+      - "${BASE_UTIL:-0.55}"
+      - --enforce-eager
+      - --no-enable-prefix-caching
+      - --no-enable-chunked-prefill
+
+  # Cache-bridge: ayni image + connector mount. Tek GPU, dusuk util.
+  bridge-source:
+    <<: *vllm-common
+    profiles: ["bridge"]
+    container_name: vllm-bridge-source
+    ports:
+      - "18110:8000"
+    environment:
+      <<: *vllm-env
+      PYTHONPATH: /opt/cross_model_kv_src
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+      - models:/models
+      - ./vllm-cross-model-kv:/opt/cross_model_kv_src:ro
+      - cross_kv_storage:/tmp/cross-model-kv
+      - ./runtime/kv-logs:/tmp/cross-kv-logs
+    command:
+      - /models/${SOURCE_MODEL:-Qwen3-0.6B}
+      - --served-model-name
+      - qwen3-source
+      - --dtype
+      - bfloat16
+      - --max-model-len
+      - "${MAX_MODEL_LEN:-4096}"
+      - --max-num-batched-tokens
+      - "${MAX_MODEL_LEN:-4096}"
+      - --max-num-seqs
+      - "1"
+      - --block-size
+      - "16"
+      - --gpu-memory-utilization
+      - "${SOURCE_UTIL:-0.30}"
+      - --enforce-eager
+      - --no-enable-prefix-caching
+      - --no-enable-chunked-prefill
+      - --kv-transfer-config
+      - '{"kv_connector":"CrossModelKVConnector","kv_connector_module_path":"cross_model_kv.connector","kv_role":"kv_producer","kv_load_failure_policy":"recompute","kv_connector_extra_config":{"storage_path":"/tmp/cross-model-kv","transport":"shared_memory","canonical_layout_version":1,"event_log_path":"/tmp/cross-kv-logs/source-events.jsonl"}}'
+
+  bridge-target:
+    <<: *vllm-common
+    profiles: ["bridge"]
+    container_name: vllm-bridge-target
+    ports:
+      - "18120:8000"
+    environment:
+      <<: *vllm-env
+      PYTHONPATH: /opt/cross_model_kv_src
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+      - models:/models
+      - ./vllm-cross-model-kv:/opt/cross_model_kv_src:ro
+      - ./vllm-cross-model-kv/mappers:/opt/mappers:ro
+      - cross_kv_storage:/tmp/cross-model-kv
+      - ./runtime/kv-logs:/tmp/cross-kv-logs
+    command:
+      - /models/${TARGET_MODEL:-Qwen3-0.6B}
+      - --served-model-name
+      - qwen3-target
+      - --dtype
+      - bfloat16
+      - --max-model-len
+      - "${MAX_MODEL_LEN:-4096}"
+      - --max-num-batched-tokens
+      - "${MAX_MODEL_LEN:-4096}"
+      - --max-num-seqs
+      - "1"
+      - --block-size
+      - "16"
+      - --gpu-memory-utilization
+      - "${TARGET_UTIL:-0.35}"
+      - --enforce-eager
+      - --no-enable-prefix-caching
+      - --no-enable-chunked-prefill
+      - --kv-transfer-config
+      - '{"kv_connector":"CrossModelKVConnector","kv_connector_module_path":"cross_model_kv.connector","kv_role":"kv_consumer","kv_load_failure_policy":"recompute","kv_connector_extra_config":{"storage_path":"/tmp/cross-model-kv","transport":"shared_memory","canonical_layout_version":1,"mapper_path":"/opt/mappers/${MAPPER_NAME:-identity-qwen3-0.6b}","source_model_path":"/models/${SOURCE_MODEL:-Qwen3-0.6B}","event_log_path":"/tmp/cross-kv-logs/target-events.jsonl"}}'
+    depends_on:
+      - bridge-source
+
+volumes:
+  hf_cache:
+  models:
+    name: cache_bridge_denemek_models
+    external: true  # prepare.py olusturur
+  cross_kv_storage:

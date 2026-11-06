@@ -1,0 +1,67 @@
+
+=== context 1K (~1196 token prompt) ===
+yontem        dogru      TTFT  TTFT+store   prefill    decode    toplam prefill tok   istek KV
+----------------------------------------------------------------------------------------------
+baseline       5/5     105 ms      105 ms     94 ms    259 ms    362 ms        1197   132.9 MiB
+kv_quantize    5/5     102 ms      102 ms     96 ms    204 ms    305 ms        1197    66.4 MiB
+bridge_cold    4/5     313 ms      313 ms    248 ms    232 ms    545 ms          13   391.8 MiB
+bridge_warm    5/5     366 ms      445 ms    352 ms    251 ms    616 ms          29   388.3 MiB
+
+=== context 2K (~2316 token prompt) ===
+yontem        dogru      TTFT  TTFT+store   prefill    decode    toplam prefill tok   istek KV
+----------------------------------------------------------------------------------------------
+baseline       5/5     192 ms      192 ms    181 ms    224 ms    414 ms        2317   255.3 MiB
+kv_quantize    5/5     198 ms      198 ms    191 ms    213 ms    409 ms        2317   127.6 MiB
+bridge_cold    3/5     472 ms      472 ms    367 ms    215 ms    688 ms          13   759.1 MiB
+bridge_warm    4/5     431 ms      462 ms    421 ms    231 ms    661 ms          29   755.6 MiB
+
+=== context 4K (~4222 token prompt) ===
+yontem        dogru      TTFT  TTFT+store   prefill    decode    toplam prefill tok   istek KV
+----------------------------------------------------------------------------------------------
+baseline       5/5     373 ms      373 ms    362 ms    231 ms    601 ms        4222   463.4 MiB
+kv_quantize    5/5     378 ms      378 ms    370 ms    287 ms    663 ms        4222   231.7 MiB
+bridge_cold    2/5    1597 ms     1597 ms   1127 ms    296 ms   1893 ms          14  1383.6 MiB
+bridge_warm    4/5     498 ms      570 ms    484 ms    231 ms    728 ms          30  1380.1 MiB
+
+=== context 8K (~8148 token prompt) ===
+yontem        dogru      TTFT  TTFT+store   prefill    decode    toplam prefill tok   istek KV
+----------------------------------------------------------------------------------------------
+baseline       5/5     773 ms      773 ms    756 ms    213 ms    985 ms        8148   894.7 MiB
+kv_quantize    5/5     742 ms      742 ms    724 ms    194 ms    933 ms        8148   447.2 MiB
+bridge_cold    2/5    7750 ms     7750 ms   1521 ms    219 ms   7968 ms           4  2679.1 MiB
+bridge_warm    2/5    1301 ms     3238 ms   1288 ms    376 ms   1674 ms          36  2672.1 MiB
+
+=== bellek ===
+yontem        agirliklar   KV/token  KV kapasite   not
+baseline         3.22 GiB  111.9 KiB       28,480   
+kv_quantize      3.22 GiB   55.9 KiB       56,976   
+bridge_cold      5.22 GiB  112.1 KiB       17,312   2 model + mapper 0.88 GiB
+bridge_warm      5.22 GiB  112.1 KiB       17,312   2 model + mapper 0.88 GiB
+
+=== cevaplar (ilk satir; * = yanlis) ===
+soru       beklenen baseline       kv_quantize    bridge_cold    bridge_warm   
+1K/q0      2512     2512           2512           2512           The access c  
+1K/q1      4288     4288           4288           The access c*  The access c  
+1K/q2      8134     8134           8134           The access c   The access c  
+1K/q3      3573     3573           3573           3573           The access c  
+1K/q4      9620     9620           9620           The access c   The access c  
+2K/q0      7818     7818           7818           The access c*  The access c  
+2K/q1      1631     1631           1631           The access c*  The access c* 
+2K/q2      1108     1108           1108           The access c   The access c  
+2K/q3      7366     7366           7366           The access c   The access c  
+2K/q4      6009     6009           6009           The access c   The access c  
+4K/q0      3848     3848           3848           The access c   The access c  
+4K/q1      6555     6555           6555           The access c*  The access c  
+4K/q2      7844     7844           7844           The access c*  The access c* 
+4K/q3      2933     2933           2933           The access c*  The access c  
+4K/q4      8421     8421           8421           The access c   The access c  
+8K/q0      1524     1524           1524           The access c   The access c  
+8K/q1      1413     1413           1413           The access c*  The access c* 
+8K/q2      3877     3877           3877           The access c*  The access c* 
+8K/q3      8333     8333           8333           The access c*  The access c* 
+8K/q4      8243     8243           8243           The access c   The access c  
+
+notlar:
+  TTFT+store: bridge_cold'da store zaten TTFT'nin icinde; bridge_warm'da context store'unun soru basina payi eklendi.
+  prefill tok: target'in gercekten hesapladigi token. Bridge'de kucuk olmali (KV aktarildi).
+  istek KV: bridge'de target KV + source KV + transfer dosyasi.
