@@ -159,7 +159,49 @@ Bridge ilginç, 4K'da gerçekten hızlandı (%17 daha düşük TTFT). Ama 8K'da 
 - doğruluk düşüyor (hazır mapper'la 15/20, kendi mapper'ımla 5/20), doküman uzadıkça daha da düşüyor (8K'da ikisi de 2/5),
 - her model çifti için ayrı mapper eğitmek gerekiyor, ve iyi bir mapper "eşiği geçen" mapper'dan fazlasını istiyor.
 
-Bu yüzden bridge'in mantıklı olduğu yer bence şu: **çok uzun (8K+) ve aynı dokümana tekrar tekrar soru sorulan** durumlar, ve sayı/isim gibi birebir bilgi değil, genel anlam istenen işler.
+### Bridge bellek için değil, hesap için
+
+Sonuçlara bakınca ilk aklıma gelen "küçük modelin KV'sini aktardıktan sonra silsek bellek düzelmez mi?" oldu. Düzelmiyor. Mapper KV'yi küçültmüyor, 0.6B'nin KV'sini **1.7B boyutunda** bir KV'ye çeviriyor. En iyi ihtimalle baseline kadar bellek harcarsınız:
+
+```
+                    istek KV (8K)
+baseline             895 MiB
+bridge (bugün)      2672 MiB   (target + source + aktarım dosyası)
+bridge + silme      ~895 MiB   (sadece target, baseline ile aynı)
+kv_quantize          447 MiB
+```
+
+Üstüne ikinci model ve mapper GPU'da +2 GiB yer tutuyor. Yani bellekte bridge, KV quantize'ı hiçbir kurulumda geçemez.
+
+Bridge'in kazandırdığı şey **prefill hesabı**: uzun dokümanı büyük model yerine küçük model okuyor. Benim denememde cevaplayan model 1.7B, okuyan modelden sadece ~3 kat büyük. O yüzden kazanç küçük kaldı. Fikrin anlam kazandığı kurulum bence şu:
+
+- cevaplayan model gerçekten büyük (8B, 32B, 70B), prefill'i pahalı,
+- küçük model ayrı, ucuz bir GPU'da okuyor, büyük GPU'da sadece büyük modelin KV'si duruyor,
+- aynı uzun dokümana tekrar tekrar soru soruluyor,
+- görev sayı/isim gibi birebir bilgi değil, genel anlam istiyor.
+
+Bunu 12 GB'lık bir laptopta test edemedim.
+
+---
+
+## Kendi donanımınızda deneyin
+
+Bu yazının asıl faydalı kısmı bence bu: her şeyi tek komutla tekrar koşulabilir hale getirdim. Daha büyük bir GPU'nuz varsa, kendi model çiftinizle aynı karşılaştırmayı birkaç komutla yapabilirsiniz.
+
+```bash
+git clone https://github.com/UmutSahin0/cachebridgeVSkvcacheBenchmark
+cd cachebridgeVSkvcacheBenchmark
+python prepare.py          # connector, modeller ve hazır mapper
+python run_all.py deneme   # 4 yöntem, 20 soru, karşılaştırma tablosu
+```
+
+Model, mapper, KV quantize tipi ve GPU bellek oranları `.env` içinde. Yeni bir model çifti için mapper eğitmek de tek komut:
+
+```bash
+python fit_mapper.py --target Qwen3-8B --k 1
+```
+
+Gereken: NVIDIA GPU, Docker, Python. Python tarafında ek paket yok, her şey vLLM'in Docker image'ında koşuyor.
 
 ---
 
@@ -179,4 +221,4 @@ Bu yüzden bridge'in mantıklı olduğu yer bence şu: **çok uzun (8K+) ve ayn�
 
 ---
 
-*Tüm scriptler ve ham sonuçlar: [repo linki buraya]*
+*Tüm scriptler ve ham sonuçlar: [github.com/UmutSahin0/cachebridgeVSkvcacheBenchmark](https://github.com/UmutSahin0/cachebridgeVSkvcacheBenchmark)*
