@@ -42,7 +42,7 @@ services:
     profiles: ["baseline"]
     container_name: vllm-baseline
     ports:
-      - "18120:8000"
+      - "127.0.0.1:18120:8000"
     environment:
       <<: *vllm-env
     volumes:
@@ -73,7 +73,7 @@ services:
     profiles: ["quantize"]
     container_name: vllm-quantize
     ports:
-      - "18140:8000"
+      - "127.0.0.1:18140:8000"
     environment:
       <<: *vllm-env
     volumes:
@@ -107,7 +107,7 @@ services:
     profiles: ["bridge"]
     container_name: vllm-bridge-source
     ports:
-      - "18110:8000"
+      - "127.0.0.1:18110:8000"
     environment:
       <<: *vllm-env
       PYTHONPATH: /opt/cross_model_kv_src
@@ -144,7 +144,7 @@ services:
     profiles: ["bridge"]
     container_name: vllm-bridge-target
     ports:
-      - "18120:8000"
+      - "127.0.0.1:18120:8000"
     environment:
       <<: *vllm-env
       PYTHONPATH: /opt/cross_model_kv_src

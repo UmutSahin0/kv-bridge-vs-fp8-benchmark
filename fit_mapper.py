@@ -86,7 +86,7 @@ def export(model: str, role: str) -> None:
                                       "event_log_path": f"/work/{role}-events.jsonl"}})
     subprocess.run([
         "docker", "run", "-d", "--name", EXPORT_CONTAINER, "--gpus", "all", "--ipc", "host",
-        "-p", f"{EXPORT_PORT}:8000", *VOLS, *ENVS, IMAGE,
+        "-p", f"127.0.0.1:{EXPORT_PORT}:8000", *VOLS, *ENVS, IMAGE,
         f"/models/{model}", "--served-model-name", role, "--dtype", "bfloat16",
         "--max-model-len", "1056", "--max-num-batched-tokens", "1056", "--max-num-seqs", "1",
         "--block-size", "16", "--gpu-memory-utilization", "0.70",  # 0.80 baska GPU kullanimi varken OOM verdi "--enforce-eager",

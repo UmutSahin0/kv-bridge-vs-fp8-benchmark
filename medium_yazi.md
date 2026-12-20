@@ -189,8 +189,8 @@ Bunu 12 GB'lık bir laptopta test edemedim.
 Bu yazının asıl faydalı kısmı bence bu: her şeyi tek komutla tekrar koşulabilir hale getirdim. Daha büyük bir GPU'nuz varsa, kendi model çiftinizle aynı karşılaştırmayı birkaç komutla yapabilirsiniz.
 
 ```bash
-git clone https://github.com/UmutSahin0/cachebridgeVSkvcacheBenchmark
-cd cachebridgeVSkvcacheBenchmark
+git clone https://github.com/UmutSahin0/kv-bridge-vs-fp8-benchmark
+cd kv-bridge-vs-fp8-benchmark
 python prepare.py          # connector, modeller ve hazır mapper
 python run_all.py deneme   # 4 yöntem, 20 soru, karşılaştırma tablosu
 ```
@@ -221,4 +221,4 @@ Gereken: NVIDIA GPU, Docker, Python. Python tarafında ek paket yok, her şey vL
 
 ---
 
-*Tüm scriptler ve ham sonuçlar: [github.com/UmutSahin0/cachebridgeVSkvcacheBenchmark](https://github.com/UmutSahin0/cachebridgeVSkvcacheBenchmark)*
+*Tüm scriptler ve ham sonuçlar [benchmark reposunda](https://github.com/UmutSahin0/kv-bridge-vs-fp8-benchmark).*
