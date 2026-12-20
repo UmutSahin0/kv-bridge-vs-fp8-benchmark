@@ -1,79 +1,79 @@
-# KV cache bridge vs KV quantize (tek GPU)
+# Cross-model KV cache transfer vs. FP8 KV cache quantization
 
-Soru: uzun bir dokümana soru sorarken bellek ve hız kazanmak için hangisi daha iyi?
+**English** · [Türkçe](README.tr.md)
 
-- **KV quantize**: büyük model KV cache'i fp8 tutar (yarı bellek).
-- **KV cache bridge** ([alesha-pro/vllm-cross-model-kv](https://github.com/alesha-pro/vllm-cross-model-kv), makale [arXiv:2608.03893](https://arxiv.org/abs/2608.03893)): küçük model dokümanı okur, KV'si bir mapper ile büyük modele çevrilir, büyük model sadece soruyu okur.
+On a single GPU, can a smaller model read a long document for a larger model and still retrieve an exact answer? This benchmark compares cross-model KV cache transfer with FP8 KV cache quantization in vLLM. Each document contains five four-digit codes. Each method answers the same questions.
 
-Her yöntemde modelden dokümana gizlenmiş dört haneli kodları bulması istenir. Yayımlanan 1.7B deneyleri dört dokümanda toplam 20 soru içerir (1K, 2K, 4K, 8K). 4B sonuçları ilk üç dokümanı ve 15 soruyu kapsar.
-
-| Script | Yöntem |
+| Script | How it answers |
 |---|---|
-| `test_baseline.py` | Büyük model her şeyi kendisi okur (referans) |
-| `test_kv_quantize.py` | Aynısı, KV cache fp8 |
-| `test_bridge_cold.py` | Her soruda küçük model okur, KV aktarılır |
-| `test_bridge_warm.py` | Doküman küçük modelde bir kez okunur, sorular bu KV'yi kullanır |
+| `test_baseline.py` | The target model processes the document and question with a BF16 KV cache. |
+| `test_kv_quantize.py` | The same target model processes both with an FP8 KV cache. |
+| `test_bridge_cold.py` | For every question, the source model processes the document. A learned mapper converts its KV cache for the target. |
+| `test_bridge_warm.py` | The source processes each document once. The target reuses the mapped cache across questions. |
 
-Her soru için doğruluk, ilk token'a kadar geçen süre (TTFT), prefill ve decode süreleri ile toplam yanıt süresi kaydedilir. İstek başına KV boyutu, token sayısı ve vLLM'in bildirdiği kapasiteden tahmin edilir. Bridge tahmini kaynak KV, hedef KV ve aktarım dosyasını içerir. Model ağırlıkları ayrıca raporlanır.
+The bridge uses the [vLLM cross-model KV connector](https://github.com/alesha-pro/vllm-cross-model-kv), an independent implementation of the [cross-model KV transfer paper](https://arxiv.org/abs/2608.03893).
 
-Sonuçlar ve yorum: [`medium_yazi.md`](medium_yazi.md). Ham veriler: [`results/1.7B`](results/1.7B) (hazır mapper), [`results/1.7B-own`](results/1.7B-own) (kendi eğittiğim mapper), [`results/4B`](results/4B).
+## Published results
 
-## Gereksinimler
+With the 1.7B target, the baseline and FP8 each answered **20/20** questions correctly. The warm bridge scored **15/20** with the pretrained mapper and **5/20** with the locally trained mapper. These runs cover four document lengths (roughly 1K, 2K, 4K, and 8K tokens). The published 4B run covers the first three lengths and 15 questions.
 
-- NVIDIA GPU (denendi: RTX 5070 Ti Laptop, 12 GB)
-- Docker + NVIDIA container desteği (Windows'ta Docker Desktop / WSL2)
-- Python 3.10+ (sadece standart kütüphane)
-- git, ~15 GB boş disk
+Each run records accuracy, time to first token (TTFT), prefill and decode times, and total latency. Per-request KV size is estimated from token counts and vLLM capacity. The bridge estimate includes source KV, target KV, and the transfer file. Model weight sizes are reported separately.
 
-## Çalıştırma
+See the raw results for the [pretrained 1.7B mapper](results/1.7B), [locally trained 1.7B mapper](results/1.7B-own), and [4B target](results/4B). The [experiment write-up (Turkish)](medium_yazi.md) reports median timings. The committed `compare.txt` tables report means.
 
-```bash
-python prepare.py          # connector reposunu klonlar, modelleri + mapper'ı indirir
-python run_all.py deneme   # 4 testi sırayla koşar, karşılaştırmayı basar
-```
+## Requirements
 
-`run_all.py` Docker profillerini kendisi açıp kapatır (tek GPU'da aynı anda tek profil). Bu komut sonuçları `results/deneme/` dizinine, tabloyu da `results/deneme/compare.txt` dosyasına yazar. Her koşuyu saklamak için yeni bir etiket kullan.
+- NVIDIA GPU. The published runs used an RTX 5070 Ti Laptop GPU with 12 GB of VRAM.
+- Docker with NVIDIA GPU support (Docker Desktop with WSL2 on Windows).
+- Python 3.10 or later on the host (standard library only), Git, and approximately 15 GB of free disk space.
 
-Tek tek koşmak için: `python test_baseline.py` ... `python compare.py`. Her script kendi sunucusunu açar ve hazır olmasını bekler. İlk istek 80–130 sn sürebilir; scriptler ölçmeden önce ısınma isteği atar.
+## Run the benchmark
 
-### 1.7B ile, kendi mapper'ınla
-
-Hazır mapper yerine aynı çift için kendin eğit:
+From the repository root:
 
 ```bash
-python fit_mapper.py --target Qwen3-1.7B --k 1   # ~20 dk, ~6 GB geçici disk
+python prepare.py          # Clone the connector and download the models and mapper
+python run_all.py deneme   # Run all four methods with the default 1.7B target
 ```
 
-Sonra `.env`'de `MAPPER_NAME=ridge-qwen3-0.6b-to-1.7b-k1` yap ve `python run_all.py deneme-1.7B-own` çalıştır.
+The runner switches Docker profiles so only one profile uses the GPU at a time. It writes the raw results and `compare.txt` to `results/deneme/`. Use a fresh label to keep each run. The label names the output directory. The model and mapper come from [`.env`](.env).
 
-### 4B ile (mapper'ı kendin eğit)
+To run individual methods, use the scripts in the table above, then run `python compare.py`. Each benchmark script starts its server and sends warm-up requests before timing. The first request can take 80–130 seconds.
 
-0.6B → 4B için hazır mapper yok:
+### Train your own mapper
+
+Run `python prepare.py` first to obtain the connector tools. To train a mapper for the 1.7B target:
 
 ```bash
-python fit_mapper.py --target Qwen3-4B-FP8 --k 1   # ~20 dk + model indirme, ~7 GB geçici disk
+python fit_mapper.py --target Qwen3-1.7B --k 1
 ```
 
-Sonra `.env`'de (B) bloğunu aç, (A)'yı yoruma al ve şunu çalıştır:
+Training took about 20 minutes and used about 6 GB of temporary disk space. Set `MAPPER_NAME=ridge-qwen3-0.6b-to-1.7b-k1` in `.env`, then run `python run_all.py deneme-1.7B-own`.
+
+For the 4B FP8 target, train its mapper first (about 20 minutes plus the model download, about 7 GB of temporary disk space):
+
+```bash
+python fit_mapper.py --target Qwen3-4B-FP8 --k 1
+```
+
+In `.env`, comment out model block (A) and enable block (B). To match the published 15-question run, set `CONTEXTS=1K,2K,4K`. Then run:
 
 ```bash
 python prepare.py
 python run_all.py deneme-4B
 ```
 
-## Ayarlar
+## Configuration and files
 
-Hepsi [`.env`](.env) içinde: hedef/kaynak model, mapper, KV quantize tipi (`fp8`, `fp8_e4m3`, `fp8_e5m2`), GPU bellek oranları. 12 GB'tan büyük GPU'da `*_UTIL` değerlerini artırabilirsin.
+[`.env`](.env) sets the source and target models, mapper, KV cache format (`fp8`, `fp8_e4m3`, or `fp8_e5m2`), document selection, and GPU memory fractions. On a larger GPU, you can increase the `*_UTIL` settings.
 
-## Dosyalar
-
-| Dosya | Ne yapar |
+| File | Purpose |
 |---|---|
-| `prepare.py` | Kurulum: repo klonu, model ve mapper indirme |
-| `make_questions.py` | `testdata/questions.json`'u üretir (repo'da hazır var) |
-| `test_*.py` | Dört yöntemin testleri |
-| `run_all.py` | Dördünü koşar, `results/<etiket>/`'e kaydeder |
-| `compare.py` | `results/*.json`'ları yan yana basar |
-| `fit_mapper.py` | Yeni model çifti için ridge mapper eğitir |
-| `common.py` | Ortak kod: istek, ölçüm, Docker profil yönetimi |
-| `docker-compose.yml` | vLLM 0.26 sunucuları (`baseline`, `quantize`, `bridge` profilleri) |
+| `prepare.py` | Clones the connector and downloads the selected models and mapper. |
+| `make_questions.py` | Regenerates the included [question set](testdata/questions.json). |
+| `test_*.py` | Runs the four benchmark methods listed above. |
+| `run_all.py` | Runs all four methods and archives the results under the chosen label. |
+| `compare.py` | Compares the latest `results/*.json` files. |
+| `fit_mapper.py` | Trains a ridge mapper for a source–target pair. |
+| `common.py` | Handles requests, timing, and Docker profiles. |
+| `docker-compose.yml` | Defines the baseline, quantize, and bridge profiles for vLLM 0.26.0. |
