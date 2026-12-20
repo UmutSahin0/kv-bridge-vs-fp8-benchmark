@@ -16,11 +16,29 @@ Her yöntemde modelden dokümana gizlenmiş dört haneli kodları bulması isten
 | `test_bridge_cold.py` | Her soruda küçük model okur, KV aktarılır |
 | `test_bridge_warm.py` | Doküman küçük modelde bir kez okunur, sorular bu KV'yi kullanır |
 
-Her soru için doğruluk, ilk token'a kadar geçen süre (TTFT), prefill ve decode süreleri ile toplam yanıt süresi kaydedilir. İstek başına KV boyutu, token sayısı ve vLLM'in bildirdiği kapasiteden tahmin edilir. Bridge tahmini kaynak KV, hedef KV ve aktarım dosyasını içerir. Model ağırlıkları ayrıca raporlanır.
+## Beklentim neydi, deney ne gösterdi?
 
-Sonuçlar ve yorum: [`medium_yazi.md`](medium_yazi.md). Ham veriler: [`results/1.7B`](results/1.7B) (hazır mapper), [`results/1.7B-own`](results/1.7B-own) (kendi eğittiğim mapper), [`results/4B`](results/4B).
+Doküman uzadıkça bridge’in daha avantajlı olmasını bekliyordum. Küçük model dokümanı bir kez okuyacak, büyük model aynı KV cache’i beş soruda kullanacaktı. Gerçekten de büyük modelin dokümanı işlemek için yaptığı hesap azaldı. Beklentim, bu kazancın daha uzun dokümanlarda yanıtı da hızlandırmasıydı.
 
-1.7B hedefte baseline ve FP8 yöntemleri 20 sorunun tamamını doğru yanıtladı. Warm bridge hazır mapper ile 15/20, yerelde eğitilen mapper ile 5/20 aldı. Yazıda sürelerin medyanı, `compare.txt` tablolarında aritmetik ortalaması kullanılır.
+**12 GB’lık laptop GPU’mda dört haneli kodları bulmak için FP8 KV’yi seçerim.** Qwen3-1.7B ile hem BF16 baseline hem FP8 20 sorunun tamamını bildi. İlk token’a kadar geçen medyan süre (TTFT) her uzunlukta baseline’a yakın kaldı. 8K’da istek başına tahmini KV boyutu **895 MiB’den 447 MiB’ye** düştü. Bunun için vLLM’de `--kv-cache-dtype fp8` ayarı yeterliydi. Mapper eğitmek gerekmedi.
+
+| Qwen3-1.7B yöntemi | Doğru | 1K TTFT | 2K TTFT | 4K TTFT | 8K TTFT | 8K tahmini KV |
+|---|---:|---:|---:|---:|---:|---:|
+| BF16 baseline | 20/20 | 101 ms | 187 ms | 363 ms | 777 ms | 895 MiB |
+| FP8 KV | 20/20 | 103 ms | 199 ms | 373 ms | 749 ms | 447 MiB |
+| Cold bridge, hazır mapper | 11/20 | 317 ms | 450 ms | 1754 ms | 7517 ms | 2679 MiB |
+| Warm bridge, hazır mapper | 15/20 | 156 ms | 231 ms | 301 ms | 1227 ms | 2672 MiB |
+
+Her TTFT, aynı dokümana sorulan beş sorunun medyanıdır. Cold ölçümü her soruda cache hazırlama süresini içerir. Warm ölçümü dokümanın cache’i hazırken başlar. Arşivdeki `compare.txt` aritmetik ortalamaları verir. Ayrıca hazırlama süresini beş soruya paylaştırınca warm gecikmesinin ne olduğunu gösterir. Ham JSON dosyalarında her soru için prefill, decode ve toplam yanıt süreleri de var. [1.7B ölçümleri](results/1.7B)
+
+### Bridge nerede işe yaradı, maliyeti ne oldu?
+
+- **Aynı dokümana tekrar soru sormak hedef modelin işini azalttı.** 4K’da baseline soru başına ortalama 4222 token işlerken warm bridge’de hedef model yaklaşık 30 token işledi. İlk token medyanda %17 daha erken geldi. 8K’da hedef yine yalnızca yaklaşık 36 token işledi, fakat ilk token süresi 1227 ms’ye çıktı ve model beş sorudan ikisini bildi. Yavaşlamanın nedenini bu ölçümlerle belirleyemedim. Cache’i her soruda yeniden hazırlayan cold bridge ise dört uzunlukta da en yavaş yöntemdi.
+- **Dönüştürülen cache, hedef modelin KV boyutunda kalıyor.** 8K warm ölçümündeki 2672 MiB tahmini, kaynak KV’yi, hedef KV’yi ve diskteki aktarım dosyasını kapsar. GPU kullanımını doğrudan ölçmedik. Kaynak KV ve dosya silinse bile bu BF16 hedef cache tek başına yaklaşık 895 MiB tutardı. İki model ve hazır mapper’ın ağırlıkları da baseline’daki 3.22 GiB yerine 5.22 GiB tuttu. FP8 ile bildirilen KV kapasitesi ise 28.480 tokendan 56.976 tokene çıktı.
+- **Küçük mapper daha erken yanıt verdi ama rakamları karıştırdı.** Kendi mapper’ımı 160 metinle, hedef katman başına bir kaynak katman kullanarak eğittim. Hazır mapper’da bu sayılar 500 ve sekizdi. Anahtar/değer doğrulama R² skorları yakındı (0,73/0,57 ve 0,76/0,63). Buna rağmen warm doğruluğu sırasıyla 5/20 ve 15/20 oldu. 8K’da kendi mapper’ım ilk token’ı 392 ms’de verdi, ancak ikisi de yalnızca 2/5 bildi. Benimki bir soruda `4288` yerine `4289` üretti. Hazır mapper başka bir soruda `1631` yerine aynı dokümandaki başka bir kodu verdi (`1108`). Yeni model çiftinde mapper’ı asıl görevle sınamak gerekiyor. Bu deneyde eğitim verisi ve katman sayısı birlikte değişti. [Kendi mapper’ımın ölçümleri](results/1.7B-own)
+- **Hedef modeli büyütmek tek başına doğruluğu geri getirmedi.** Denediğim 4B hedef ve onun için eğittiğim mapper ile iki bridge yöntemi de 0/15 aldı. Aynı 1K–4K dokümanlarda baseline ve FP8 15/15 yaptı. [4B ölçümleri](results/4B)
+
+**Bridge’i ne zaman tekrar denerim?** Aynı dokümana çok soru geldiğinde, hedef modelin dokümanı okuması pahalı olduğunda ve cache’i ayrı bir GPU hazırlayabildiğinde. Hazırlama süresini gerçek soru sayısına bölüp doğruluğu o görevde ölçerim. Burada tek GPU’da yalnızca dört haneli kod bulmayı denedim. Özetleme, çoklu GPU ve aktarım dosyasını RAM’de tutmanın etkisi açık sorular. Ayrı bir 16K denemesinde bazı bridge istekleri dakikalar sürdü. Bu yüzden yayımlanan dört yöntemli karşılaştırma 8K’da bitiyor. [Deney notları](medium_yazi.md)
 
 ## Gereksinimler
 
