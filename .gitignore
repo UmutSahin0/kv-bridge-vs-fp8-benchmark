@@ -20,3 +20,12 @@ venv/
 .claude/
 .DS_Store
 Thumbs.db
+
+# Local project-generation prompts and agent settings
+*prompt*.txt
+*prompt*.md
+prompts/
+.codex/
+.cursor/
+/AGENTS.md
+/CLAUDE.md
