@@ -81,3 +81,7 @@ Hepsi [`.env`](.env) içinde: hedef/kaynak model, mapper, KV quantize tipi (`fp8
 | `fit_mapper.py` | Yeni model çifti için ridge mapper eğitir |
 | `common.py` | Ortak kod: istek, ölçüm, Docker profil yönetimi |
 | `docker-compose.yml` | vLLM 0.26 sunucuları (`baseline`, `quantize`, `bridge` profilleri) |
+
+## Lisans
+
+Bu benchmark [Apache Lisansı 2.0](LICENSE) ile yayımlanır. Kurulum sırasında indirilen connector, modeller ve mapper için kendi lisansları geçerlidir.

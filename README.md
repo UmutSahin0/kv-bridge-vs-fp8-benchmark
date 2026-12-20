@@ -77,3 +77,7 @@ python run_all.py deneme-4B
 | `fit_mapper.py` | Trains a ridge mapper for a source–target pair. |
 | `common.py` | Handles requests, timing, and Docker profiles. |
 | `docker-compose.yml` | Defines the baseline, quantize, and bridge profiles for vLLM 0.26.0. |
+
+## License
+
+This benchmark is licensed under the [Apache License, Version 2.0](LICENSE). The connector, models, and mapper downloaded during setup retain their respective licenses.
